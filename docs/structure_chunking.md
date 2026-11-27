@@ -107,4 +107,24 @@ with the backend's OCR dependencies installed. Empty output produces no chunks.
 Review PyMuPDF4LLM/PyMuPDF's licensing before distributing an application using
 the optional backend; this integration does not change their license terms.
 
+## Hybrid structure chunking
+
+`StructureAwareSplitter` deliberately treats every parsed element as atomic.
+Use `HybridStructureSplitter` when ordinary prose must obey a hard character
+limit while tables, code, and other protected structures remain intact:
+
+```python
+from sophons.splitters import HybridStructureSplitter
+
+chunks = HybridStructureSplitter(max_chunk_size=1000).split_parsed(parsed)
+```
+
+The hybrid splitter recursively divides oversized paragraphs and list items at
+natural boundaries, retains exact source offsets, holds headings for the next
+content element, and stores footnotes in the nearest section chunk's
+`footnotes` metadata. A protected structure may still exceed the target and is
+marked with `oversized=True`; splittable prose obeys the hard limit. The
+original `StructureAwareSplitter` remains available as the element-preserving
+experimental baseline.
+
 Backend API reference: https://pymupdf.readthedocs.io/en/latest/pymupdf4llm/api.html
