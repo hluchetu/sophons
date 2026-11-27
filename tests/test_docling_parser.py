@@ -1,5 +1,6 @@
 import sys
 import types
+import logging
 
 import pytest
 
@@ -148,3 +149,21 @@ def test_docling_is_opt_in_and_its_absence_is_named(monkeypatch):
     with pytest.raises(MissingDependencyError) as missing:
         default_registry(layout=True).parse(Blob(b"%PDF", "application/pdf"))
     assert missing.value.details == {"dependency": "docling", "extra": "docling"}
+
+
+def test_docling_runtime_warnings_become_quality_evidence(docling):
+    original = docling["converter"].convert
+
+    def convert(*args, **kwargs):
+        logging.getLogger("docling.models.postprocessing.reading_order_rb").warning(
+            "reading order fell back"
+        )
+        return original(*args, **kwargs)
+
+    docling["converter"].convert = convert
+    parsed = DoclingParser(converter=docling["converter"]).parse(
+        Blob(b"%PDF", "application/pdf")
+    )
+
+    assert "docling_warning" in parsed.quality_flags
+    assert parsed.metadata["docling_warnings"] == ["reading order fell back"]

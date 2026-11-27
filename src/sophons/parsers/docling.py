@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import mimetypes
+import logging
 from io import BytesIO
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -88,11 +90,30 @@ class DoclingParser:
         if not blob.data:
             raise LoaderError("The document is empty")
         converter = self._load()
+        warnings: list[str] = []
+
+        class WarningCollector(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                if record.levelno >= logging.WARNING:
+                    warnings.append(record.getMessage())
+
+        logger = logging.getLogger("docling")
+        collector = WarningCollector()
+        logger.addHandler(collector)
         try:
             result = converter.convert(self._source(blob), max_num_pages=self.max_pages)
         except Exception as exc:  # Docling raises several unrelated error types.
             raise LoaderError("Docling could not convert this document") from exc
-        return self._build(blob, result.document)
+        finally:
+            logger.removeHandler(collector)
+        parsed = self._build(blob, result.document)
+        if warnings:
+            parsed = replace(
+                parsed,
+                quality_flags=(*parsed.quality_flags, "docling_warning"),
+                metadata={**parsed.metadata, "docling_warnings": warnings},
+            )
+        return parsed
 
     @staticmethod
     def _source(blob: Blob) -> Any:
