@@ -32,6 +32,11 @@ its heading label because text alone cannot reliably separate a title from a
 clause's body. Heading paths are inherited by subsequent blocks. Each block
 records its original one-based start and end lines.
 
+Markdown heading recognition is enabled by default. For plain text extracted
+from PDFs, use
+`TextStructureParser(markdown_headings=False, numbered_sections=True)` so a
+leading `#` in chart or figure text is not treated as Markdown syntax.
+
 The splitter packs consecutive blocks up to a character target, joining them
 with blank lines. It starts a new chunk at every heading or change of heading
 path. It preserves source metadata and adds heading_path, block_types,

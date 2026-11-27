@@ -25,6 +25,27 @@ def test_numbered_sections_are_optional_and_preserve_clause_text():
     assert all(block.kind != 'heading' for block in TextStructureParser().parse(document))
 
 
+def test_markdown_headings_can_be_disabled_for_extracted_pdf_text():
+    document = Document(
+        content=(
+            '20 40 60 80 100\n'
+            '# Train: all (59k)\n'
+            '5.2 Ablation Study on Model Training'
+        )
+    )
+
+    blocks = TextStructureParser(
+        markdown_headings=False,
+        numbered_sections=True,
+    ).parse(document)
+
+    assert blocks[0].kind == 'paragraph'
+    assert blocks[0].content == '20 40 60 80 100\n# Train: all (59k)'
+    assert blocks[0].heading_path == ()
+    assert blocks[1].kind == 'heading'
+    assert blocks[1].heading_path == ('5.2 Ablation Study on Model Training',)
+
+
 def test_intact_oversized_table_and_metadata():
     table = '| Item | Cost |\n| --- | --- |\n| Service | 500 |'
     document = Document(id='contract', content='# Pricing\n' + table, metadata={'page': 3})

@@ -25,11 +25,17 @@ class StructureParser(Protocol):
 class TextStructureParser:
     """Recognize text structure without changing the source text.
 
+    Markdown headings are enabled by default for backward compatibility. Turn
+    them off for plain text extracted from PDFs, where a leading ``#`` may be
+    chart text rather than heading syntax.
+
     Numbered headings are opt-in heuristics, not a PDF layout detector.
     Lines beginning with dotted numbers (7. or 7.2) become boundaries.
     """
 
-    def __init__(self, *, numbered_sections: bool = False) -> None:
+    def __init__(self, *, markdown_headings: bool = True,
+                 numbered_sections: bool = False) -> None:
+        self.markdown_headings = markdown_headings
         self.numbered_sections = numbered_sections
 
     def parse(self, document: Document) -> list[DocumentBlock]:
@@ -70,11 +76,16 @@ class TextStructureParser:
         return blocks
 
     def _heading(self, line: str) -> tuple[int, str] | None:
-        match = re.match(r'^\s{0,3}(#{1,6})\s+(.+?)\s*$', line)
-        if match:
-            return len(match[1]), match[2]
+        if self.markdown_headings:
+            match = re.match(r'^\s{0,3}(#{1,6})\s+(.+?)\s*$', line)
+            if match:
+                return len(match[1]), match[2]
         if self.numbered_sections:
-            match = re.match(r'^\s*(\d+(?:\.\d+)*)(?:\.(?=\s)|(?<=\d)(?=\s))\s+(.+)$', line)
+            match = re.match(
+                r'^\s*(\d+(?:\.\d+)*)(?:\.(?=\s)|(?<=\d)(?=\s))'
+                r'\s+([^\W\d_].*)$',
+                line,
+            )
             if match:
                 return match[1].count('.') + 1, f'{match[1]} {match[2]}'
         return None
