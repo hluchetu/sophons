@@ -1,0 +1,22 @@
+[project]
+name = "sophons-postgresql-session-manager"
+version = "0.1.0"
+description = "PostgreSQL conversation persistence adapter for Sophons"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["sophons>=0.1.0,<0.2"]
+
+[project.optional-dependencies]
+asyncpg = ["asyncpg>=0.29,<1"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "asyncpg>=0.29,<1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sophons_postgresql_session_manager"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../../src"]
+testpaths = ["tests"]

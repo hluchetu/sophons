@@ -86,3 +86,10 @@ pip install -e /path/to/sophons
 - [Tools](/docs/sophons/tools) — how to define functions agents can call
 - [Memory](/docs/sophons/memory) — long-term memory from scratch
 - [RAG](/docs/sophons/rag) — document splitting and retrieval
+
+
+## Sophons Memory
+
+Read the [getting-started architecture guide](memory/getting-started/README.md)
+to understand conversation persistence, long-term memory, backend extension
+interfaces and production processing.

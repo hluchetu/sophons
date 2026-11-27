@@ -25,3 +25,13 @@ docs/tools_architecture.md
 
 # Local session files
 *.ses
+
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python distribution artifacts
+dist/
+build/
+*.egg-info/

@@ -1,48 +1,87 @@
 # Sophons
 
-Sophons is a Python SDK for agent memory, retrieval, and RAG.
+[![PyPI version](https://img.shields.io/pypi/v/sophons.svg)](https://pypi.org/project/sophons/)
+[![Python versions](https://img.shields.io/pypi/pyversions/sophons.svg)](https://pypi.org/project/sophons/)
+
+Sophons is a Python SDK for building AI agents, multi-agent workflows, memory,
+retrieval, and RAG applications.
 
 The goal is to provide small, reusable building blocks that can be used across different agent SDKs. Sophons should not be tied to one framework, one model provider, or one memory implementation.
 
 ## Status
 
-Sophons is early-stage. The current repo contains the package skeleton, shared data types, and base interfaces for the first SDK layers.
+Sophons is early-stage and its public API may change before `1.0`. Version
+`0.1.0` is available on [PyPI](https://pypi.org/project/sophons/).
 
 Implemented so far:
 
-- `Document`
-- `Message`
-- `Retriever` / `AsyncRetriever`
-- `Loader` / `AsyncLoader`
-- `Splitter`
-- `Tool` / `AsyncTool`
-- `BM25Retriever`, `SemanticRetriever`, `HybridRetriever`, `MultiQueryRetriever`
+- Async and synchronous agent execution
+- Tool calling, structured output, guardrails, retries, and run limits
+- Conversation sessions and short-term and long-term memory
+- DeepSeek, Anthropic, Amazon Bedrock, and Ollama model integrations
+- BM25, semantic, hybrid, and multi-query retrieval
+- Document loaders, parsers, and structure-aware splitters
+- Streaming and OpenTelemetry observability
+- Graph and swarm primitives for multi-agent workflows
+- Evaluation datasets, evaluators, and reports
 
 ## What Sophons Provides
 
 - Short-term conversation memory
 - Long-term memory
+- Actor- and session-aware `MemoryConfig` for persistent memory
 - Generic retrievers for RAG, memory, and code/docs search
 - RAG workflows built on retrievers
 - Agent-callable tools
+- Graph and swarm multi-agent orchestration
 - Integrations with agent SDKs
 
 ## Package Shape
 
 ```text
 sophons/
+  agents/          agent runtime, sessions, guardrails, and streaming
   documents/       shared document schema
   models/          messages and model interfaces
   loaders/         source -> documents
+  parsers/         bytes -> structured documents
   splitters/       documents -> chunks
   retrieval/       generic retrievers: vector, BM25, hybrid, rerank
   rag/             RAG workflows built on retrievers
   memory/          short-term and long-term memory
   tools/           expose retrievers and memory as agent tools
+  multiagent/      graph and swarm orchestration
+  evals/           agent evaluation datasets and evaluators
   integrations/    adapters for agent SDKs
 ```
 
-## Install For Local Development
+## Installation
+
+Install the core SDK from PyPI:
+
+```bash
+pip install sophons
+```
+
+With `uv`:
+
+```bash
+uv add sophons
+```
+
+Provider and feature dependencies are optional. Install only what your
+application needs:
+
+```bash
+pip install "sophons[deepseek]"
+pip install "sophons[anthropic]"
+pip install "sophons[bedrock]"
+pip install "sophons[cli]"
+pip install "sophons[pdf]"
+pip install "sophons[postgres]"
+```
+
+For local development:
 
 ```bash
 uv sync --group dev
@@ -54,7 +93,7 @@ Run tests:
 uv run python -m pytest
 ```
 
-Install an optional embedding provider when needed:
+Install an optional provider when needed:
 
 ```bash
 uv sync --group dev --extra openai
@@ -338,10 +377,6 @@ Tools are how agents will call Sophons capabilities such as memory search, docum
 
 ## Roadmap
 
-Next small implementation steps:
-
-1. Text loading and recursive splitting
-2. BM25 lexical retrieval
-3. DeepSeek chat integration
-4. Basic BM25-based RAG pipeline
-5. Hugging Face embeddings and vector retrieval
+Current priorities include stabilizing the pre-1.0 public API, expanding
+multi-agent workflow patterns, improving production readiness, and adding more
+provider and storage integrations.

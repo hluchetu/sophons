@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from sophons.memory.extraction.interface import (
@@ -11,7 +11,8 @@ from sophons.memory.extraction.interface import (
 )
 from sophons.memory.long_term.entry import MemoryEntry
 from sophons.memory.long_term.search import MemorySearch
-from sophons.memory.long_term.store import MemoryStore
+from sophons.memory.long_term.store import MemoryStore, NamespaceAccessError
+from sophons.memory.namespace import MemoryConfig
 from sophons.memory.reflection import MemoryReflector, ReflectionResult
 from opentelemetry import trace
 
@@ -86,6 +87,7 @@ class MemoryManager:
         extractor: MemoryExtractor | None = None,
         reflector: MemoryReflector | None = None,
         *,
+        config: MemoryConfig | None = None,
         namespace: tuple[str, ...] | None = None,
         namespace_resolver: NamespaceResolver | None = None,
         inject: bool = True,
@@ -97,11 +99,17 @@ class MemoryManager:
     ) -> None:
         if not stores:
             raise ValueError("MemoryManager requires at least one store.")
+        if config is not None and namespace is not None:
+            raise ValueError("Supply config or namespace, not both")
+        if config is not None and config.resolved_namespace is None:
+            raise ValueError("MemoryConfig.namespace is required for MemoryManager")
         self._stores = stores
         self._extractor = extractor
         self._reflector = reflector
+        self.config = config
+        configured_namespace = config.resolved_namespace if config is not None else namespace
         self._agent_config: dict[str, Any] = {
-            "namespace": namespace,
+            "namespace": configured_namespace,
             "namespace_resolver": namespace_resolver,
             "inject": inject,
             "inject_limit": inject_limit,
@@ -132,7 +140,7 @@ class MemoryManager:
     async def add(
         self,
         messages: list[Message],
-        namespace: tuple[str, ...],
+        namespace: tuple[str, ...] | None = None,
     ) -> MemoryExtractionResult:
         """
         Extract durable memories from ``messages`` and store them.
@@ -147,6 +155,7 @@ class MemoryManager:
         4. Invalidate any keys the extractor flagged as stale.
         5. Optionally trigger reflection via ``MemoryReflector.observe()``.
         """
+        namespace = self._resolve_namespace(namespace)
         with _TRACER.start_as_current_span(
             "memory.write",
             attributes={_semconv.NAMESPACE: "/".join(namespace)},
@@ -206,7 +215,7 @@ class MemoryManager:
     async def search(
         self,
         query: str,
-        namespace: tuple[str, ...],
+        namespace: tuple[str, ...] | None = None,
         limit: int = 5,
         store_name: str | None = None,
     ) -> list[MemoryEntry]:
@@ -216,6 +225,7 @@ class MemoryManager:
         When ``store_name`` is provided, only that store is queried.
         Results are deduplicated by entry ID.
         """
+        namespace = self._resolve_namespace(namespace)
         with _TRACER.start_as_current_span(
             "memory.retrieve",
             attributes={
@@ -266,6 +276,7 @@ class MemoryManager:
         or application code that already knows the durable memory to save and
         does not need extraction from a conversation transcript.
         """
+        self._resolve_namespace(entry.namespace)
         with _TRACER.start_as_current_span(
             "memory.write_explicit",
             attributes={_semconv.NAMESPACE: "/".join(entry.namespace)},
@@ -282,13 +293,14 @@ class MemoryManager:
 
     async def reflect(
         self,
-        namespace: tuple[str, ...],
+        namespace: tuple[str, ...] | None = None,
     ) -> ReflectionResult | None:
         """
         Unconditionally run a reflection pass.
 
         Returns ``None`` when no reflector is configured.
         """
+        namespace = self._resolve_namespace(namespace)
         if self._reflector is None:
             return None
         return await self._reflector.reflect(namespace)
@@ -300,7 +312,7 @@ class MemoryManager:
     async def format_context(
         self,
         query: str,
-        namespace: tuple[str, ...],
+        namespace: tuple[str, ...] | None = None,
         limit: int = 5,
     ) -> str:
         """
@@ -330,3 +342,16 @@ class MemoryManager:
             if config.writable:
                 return config.store
         return None
+
+    def _resolve_namespace(
+        self,
+        namespace: tuple[str, ...] | None,
+    ) -> tuple[str, ...]:
+        configured = self._agent_config["namespace"]
+        if namespace is None:
+            if configured is None:
+                raise ValueError("namespace is required when no MemoryConfig is configured")
+            return configured
+        if self.config is not None and namespace != self.config.resolved_namespace:
+            raise NamespaceAccessError("Memory namespace does not match this configuration")
+        return namespace

@@ -57,8 +57,10 @@ class Agent:
     Session behaviour:
         Passing ``session_id`` to ``run()`` is what enables persistence: the
         agent loads prior conversation history before the run and saves the
-        updated history after — regardless of whether the run succeeded or
-        failed. Without an id, both are no-ops.
+        updated history afterward. Set ``persist=False`` to load history without
+        saving the candidate turn or extracting long-term memory, allowing the
+        application to validate and accept the result first. Without an id,
+        session loading and saving are no-ops.
 
         ``session_manager`` decides only *where* that history lives. When it
         is omitted an ``InMemorySessionManager`` is used, so a session id on
@@ -121,6 +123,7 @@ class Agent:
         input: str,
         *,
         session_id: str | None = None,
+        persist: bool = True,
         cancel_signal: threading.Event | None = None,
     ) -> AgentResult:
         """
@@ -133,6 +136,10 @@ class Agent:
                         after.  Pass the same ID across calls to maintain a
                         continuous conversation.  If no ID is given a fresh
                         conversation is started each time.
+            persist:    When ``False``, load existing session history but do not
+                        save generated messages or run automatic long-term memory
+                        extraction. Use this when the application must validate
+                        and accept a result before updating durable state.
 
         Returns:
             ``AgentResult`` with the final message, stop reason, metrics,
@@ -154,11 +161,12 @@ class Agent:
             notify_finished=False,
         )
 
-        try:
-            await self._save_session(session_id, prior_messages, input, result)
-        except SessionPersistenceError as error:
-            return self._session_failure(error, session_id=session_id, candidate=result)
-        await self._add_memory(input, result, namespace)
+        if persist:
+            try:
+                await self._save_session(session_id, prior_messages, input, result)
+            except SessionPersistenceError as error:
+                return self._session_failure(error, session_id=session_id, candidate=result)
+            await self._add_memory(input, result, namespace)
         if result.success:
             self._hooks.invoke(AgentFinished(result=result, session_id=session_id))
         return result
@@ -168,6 +176,7 @@ class Agent:
         input: str,
         *,
         session_id: str | None = None,
+        persist: bool = True,
         cancel_signal: threading.Event | None = None,
     ) -> AsyncIterator[Any]:
         """
@@ -193,7 +202,12 @@ class Agent:
             # The task copies the current context, so it and the threads it starts
             # publish to this queue and to no other stream's.
             task = asyncio.ensure_future(
-                self.run(input, session_id=session_id, cancel_signal=cancel_signal)
+                self.run(
+                    input,
+                    session_id=session_id,
+                    persist=persist,
+                    cancel_signal=cancel_signal,
+                )
             )
         finally:
             close_sink(token)
@@ -219,6 +233,7 @@ class Agent:
         input: str,
         *,
         session_id: str | None = None,
+        persist: bool = True,
         cancel_signal: threading.Event | None = None,
     ) -> AgentResult:
         """
@@ -242,7 +257,14 @@ class Agent:
                 "Use 'await agent.run()' instead."
             )
 
-        return asyncio.run(self.run(input, session_id=session_id, cancel_signal=cancel_signal))
+        return asyncio.run(
+            self.run(
+                input,
+                session_id=session_id,
+                persist=persist,
+                cancel_signal=cancel_signal,
+            )
+        )
 
     def new_session_id(self) -> str:
         """Generate a fresh unique session ID."""
@@ -253,10 +275,16 @@ class Agent:
         input: str,
         *,
         session_id: str | None = None,
+        persist: bool = True,
         cancel_signal: threading.Event | None = None,
     ) -> AgentResult:
         """Shorthand for run_sync — lets you call the agent like a function."""
-        return self.run_sync(input, session_id=session_id, cancel_signal=cancel_signal)
+        return self.run_sync(
+            input,
+            session_id=session_id,
+            persist=persist,
+            cancel_signal=cancel_signal,
+        )
 
     def add_hook(self, callback: HookCallback[HookEventT]) -> None:
         """Register a lifecycle hook by inferring its event annotation."""

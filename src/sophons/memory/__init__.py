@@ -29,6 +29,14 @@ from sophons.memory.long_term.sqlite import SQLiteMemoryStorage
 from sophons.memory.long_term.store import MemoryRetriever, MemoryStore, NamespaceAccessError
 from sophons.memory.manager import MemoryManager, MemoryStoreConfig
 from sophons.memory.reflection import MemoryReflector, ReflectionResult
+from sophons.memory.namespace import MemoryConfig, resolve_namespace
+from sophons.memory.sessions import (
+    FileSessionStorage,
+    InMemorySessionStorage,
+    SessionStorage,
+    StorageSessionManager,
+)
+from sophons.memory.postgres import AsyncPostgresClient, PostgresSessionStorage
 from sophons.memory.retrieval import (
     EpisodicRetriever,
     HybridRetriever,
@@ -89,4 +97,13 @@ __all__ = [
     # Manager
     "MemoryManager",
     "MemoryStoreConfig",
+    # Integrated memory client
+    "MemoryConfig",
+    "resolve_namespace",
+    "SessionStorage",
+    "InMemorySessionStorage",
+    "FileSessionStorage",
+    "StorageSessionManager",
+    "AsyncPostgresClient",
+    "PostgresSessionStorage",
 ]
