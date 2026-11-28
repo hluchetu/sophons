@@ -5,7 +5,7 @@ import logging
 from io import BytesIO
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sophons.errors import LoaderError, MissingDependencyError
 from sophons.parsers.blob import Blob
@@ -47,7 +47,9 @@ class DoclingParser:
     Requires the optional ``docling`` extra, which is large. Models are fetched
     on first use unless ``artifacts_path`` points at a local copy, which a
     process without network access needs. OCR is off by default: pass
-    ``ocr=True`` once an OCR engine Docling supports is installed.
+    ``ocr=True`` once an OCR engine Docling supports is installed. Use
+    ``ocr_engine="tesseract"`` to select the installed Tesseract CLI explicitly;
+    ``languages`` contains Tesseract language codes such as ``("fra", "swa")``.
     """
 
     name = "docling"
@@ -56,12 +58,16 @@ class DoclingParser:
         self,
         *,
         ocr: bool = False,
+        ocr_engine: Literal["auto", "tesseract"] = "auto",
+        languages: tuple[str, ...] = (),
         tables: bool = True,
         artifacts_path: str | Path | None = None,
         max_pages: int = 500,
         converter: Any | None = None,
     ) -> None:
         self.ocr = ocr
+        self.ocr_engine = ocr_engine
+        self.languages = tuple(languages)
         self.tables = tables
         self.artifacts_path = artifacts_path
         self.max_pages = max_pages
@@ -71,18 +77,37 @@ class DoclingParser:
         if self._converter is None:
             try:
                 from docling.datamodel.base_models import InputFormat
-                from docling.datamodel.pipeline_options import PdfPipelineOptions
-                from docling.document_converter import DocumentConverter, PdfFormatOption
+                from docling.datamodel.pipeline_options import (
+                    OcrAutoOptions,
+                    PdfPipelineOptions,
+                    TesseractCliOcrOptions,
+                )
+                from docling.document_converter import (
+                    DocumentConverter,
+                    ImageFormatOption,
+                    PdfFormatOption,
+                )
             except ImportError as exc:
                 raise MissingDependencyError(
                     "DoclingParser requires docling. Install it with `pip install 'sophons[docling]'`.",
                     details={"dependency": "docling", "extra": "docling"},
                 ) from exc
-            options = PdfPipelineOptions(do_ocr=self.ocr, do_table_structure=self.tables)
+            if self.ocr_engine == "tesseract":
+                ocr_options = TesseractCliOcrOptions(lang=list(self.languages))
+            else:
+                ocr_options = OcrAutoOptions(lang=list(self.languages))
+            options = PdfPipelineOptions(
+                do_ocr=self.ocr,
+                do_table_structure=self.tables,
+                ocr_options=ocr_options,
+            )
             if self.artifacts_path is not None:
                 options.artifacts_path = str(self.artifacts_path)
             self._converter = DocumentConverter(
-                format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=options),
+                    InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+                }
             )
         return self._converter
 
@@ -184,7 +209,16 @@ class DoclingParser:
             parser=self.name,
             source=blob.source,
             checksum=blob.checksum,
-            metadata=dict(blob.metadata),
+            metadata={
+                **dict(blob.metadata),
+                "extraction": {
+                    "layout_engine": "docling",
+                    "ocr_enabled": self.ocr,
+                    "ocr_engine": self.ocr_engine if self.ocr else None,
+                    "ocr_languages": list(self.languages) if self.ocr else [],
+                    "table_structure_enabled": self.tables,
+                },
+            },
         )
 
     @staticmethod

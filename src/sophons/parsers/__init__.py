@@ -13,6 +13,12 @@ from sophons.parsers.cleaners import (
 from sophons.parsers.docling import DoclingParser
 from sophons.parsers.docx import DocxParser
 from sophons.parsers.elements import Element, InvalidParsedDocument, ParsedDocument
+from sophons.parsers.evaluation import (
+    ExtractionEvaluation,
+    compare_extractors,
+    edit_distance,
+    evaluate_extraction,
+)
 from sophons.parsers.extraction import (
     AttemptStatus,
     ExtractionAttempt,
@@ -49,6 +55,7 @@ __all__ = [
     "Element",
     "ExtractionArtifact",
     "ExtractionArtifactStore",
+    "ExtractionEvaluation",
     "ExtractionQualityReport",
     "ExtractionRepair",
     "ExtractionAttempt",
@@ -76,9 +83,12 @@ __all__ = [
     "clean",
     "apply_extraction_repairs",
     "corroborate_extraction_quality",
+    "compare_extractors",
     "default_cleaners",
     "default_registry",
     "evaluate_extraction_quality",
+    "evaluate_extraction",
+    "edit_distance",
     "guess_mime_type",
     "page_document",
     "propose_hyphen_repairs",

@@ -73,7 +73,17 @@ def test_docling_items_become_typed_elements_that_honour_the_contract(docling):
     blob = Blob(b"%PDF", "application/pdf", source="/tmp/lease.pdf", metadata={"matter": "m"})
     parsed = DoclingParser(converter=docling["converter"]).parse(blob).validate()
     assert (docling["name"], docling["bytes"], docling["max_pages"]) == ("lease.pdf", b"%PDF", 500)
-    assert parsed.parser == "docling" and parsed.metadata == {"matter": "m"}
+    assert parsed.parser == "docling"
+    assert parsed.metadata == {
+        "matter": "m",
+        "extraction": {
+            "layout_engine": "docling",
+            "ocr_enabled": False,
+            "ocr_engine": None,
+            "ocr_languages": [],
+            "table_structure_enabled": True,
+        },
+    }
     found = [(e.kind, parsed.text_of(e)) for e in parsed.elements if e.kind not in ("row", "cell")]
     assert found == [
         ("header", "Republic of Kenya"),
@@ -167,3 +177,78 @@ def test_docling_runtime_warnings_become_quality_evidence(docling):
 
     assert "docling_warning" in parsed.quality_flags
     assert parsed.metadata["docling_warnings"] == ["reading order fell back"]
+
+
+def test_docling_can_explicitly_use_tesseract_for_pdfs_and_images(monkeypatch):
+    seen = {}
+
+    class Options:
+        def __init__(self, **values):
+            self.__dict__.update(values)
+
+    class TesseractOptions(Options):
+        pass
+
+    class Converter:
+        def __init__(self, *, format_options):
+            seen["format_options"] = format_options
+
+    class FormatOption:
+        def __init__(self, *, pipeline_options):
+            self.pipeline_options = pipeline_options
+
+    class Stream:
+        def __init__(self, *, name, stream):
+            self.name = name
+            self.stream = stream
+
+    input_format = types.SimpleNamespace(PDF="pdf", IMAGE="image")
+    base = types.SimpleNamespace(InputFormat=input_format, DocumentStream=Stream)
+    pipeline = types.SimpleNamespace(
+        OcrAutoOptions=Options,
+        PdfPipelineOptions=Options,
+        TesseractCliOcrOptions=TesseractOptions,
+    )
+    converter = types.SimpleNamespace(
+        DocumentConverter=Converter,
+        ImageFormatOption=FormatOption,
+        PdfFormatOption=FormatOption,
+    )
+    monkeypatch.setitem(sys.modules, "docling", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "docling.datamodel", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "docling.datamodel.base_models", base)
+    monkeypatch.setitem(sys.modules, "docling.datamodel.pipeline_options", pipeline)
+    monkeypatch.setitem(sys.modules, "docling.document_converter", converter)
+
+    parser = DoclingParser(
+        ocr=True,
+        ocr_engine="tesseract",
+        languages=("fra", "swa"),
+        tables=True,
+    )
+    parser._load()
+
+    pdf_options = seen["format_options"]["pdf"].pipeline_options
+    image_options = seen["format_options"]["image"].pipeline_options
+    assert pdf_options is image_options
+    assert pdf_options.do_ocr is True and pdf_options.do_table_structure is True
+    assert isinstance(pdf_options.ocr_options, TesseractOptions)
+    assert pdf_options.ocr_options.lang == ["fra", "swa"]
+
+    parsed = DoclingParser(
+        ocr=True,
+        ocr_engine="tesseract",
+        languages=("fra", "swa"),
+        converter=types.SimpleNamespace(
+            convert=lambda source, max_num_pages: types.SimpleNamespace(
+                document=types.SimpleNamespace(iterate_items=lambda **kw: ((ITEMS[1], 0),))
+            )
+        ),
+    ).parse(Blob(b"image", "image/png", source="manual.png"))
+    assert parsed.metadata["extraction"] == {
+        "layout_engine": "docling",
+        "ocr_enabled": True,
+        "ocr_engine": "tesseract",
+        "ocr_languages": ["fra", "swa"],
+        "table_structure_enabled": True,
+    }
