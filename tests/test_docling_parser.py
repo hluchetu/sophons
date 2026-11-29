@@ -81,6 +81,8 @@ def test_docling_items_become_typed_elements_that_honour_the_contract(docling):
             "ocr_enabled": False,
             "ocr_engine": None,
             "ocr_languages": [],
+            "ocr_psm": None,
+            "ocr_scale": None,
             "table_structure_enabled": True,
         },
     }
@@ -224,6 +226,8 @@ def test_docling_can_explicitly_use_tesseract_for_pdfs_and_images(monkeypatch):
         ocr=True,
         ocr_engine="tesseract",
         languages=("fra", "swa"),
+        ocr_psm=11,
+        ocr_scale=2.0,
         tables=True,
     )
     parser._load()
@@ -234,11 +238,15 @@ def test_docling_can_explicitly_use_tesseract_for_pdfs_and_images(monkeypatch):
     assert pdf_options.do_ocr is True and pdf_options.do_table_structure is True
     assert isinstance(pdf_options.ocr_options, TesseractOptions)
     assert pdf_options.ocr_options.lang == ["fra", "swa"]
+    assert pdf_options.ocr_options.psm == 11
+    assert pdf_options.ocr_options.scale == 2.0
 
     parsed = DoclingParser(
         ocr=True,
         ocr_engine="tesseract",
         languages=("fra", "swa"),
+        ocr_psm=11,
+        ocr_scale=2.0,
         converter=types.SimpleNamespace(
             convert=lambda source, max_num_pages: types.SimpleNamespace(
                 document=types.SimpleNamespace(iterate_items=lambda **kw: ((ITEMS[1], 0),))
@@ -250,5 +258,7 @@ def test_docling_can_explicitly_use_tesseract_for_pdfs_and_images(monkeypatch):
         "ocr_enabled": True,
         "ocr_engine": "tesseract",
         "ocr_languages": ["fra", "swa"],
+        "ocr_psm": 11,
+        "ocr_scale": 2.0,
         "table_structure_enabled": True,
     }

@@ -60,6 +60,8 @@ class DoclingParser:
         ocr: bool = False,
         ocr_engine: Literal["auto", "tesseract"] = "auto",
         languages: tuple[str, ...] = (),
+        ocr_psm: int | None = None,
+        ocr_scale: float = 3.0,
         tables: bool = True,
         artifacts_path: str | Path | None = None,
         max_pages: int = 500,
@@ -68,6 +70,8 @@ class DoclingParser:
         self.ocr = ocr
         self.ocr_engine = ocr_engine
         self.languages = tuple(languages)
+        self.ocr_psm = ocr_psm
+        self.ocr_scale = ocr_scale
         self.tables = tables
         self.artifacts_path = artifacts_path
         self.max_pages = max_pages
@@ -93,9 +97,16 @@ class DoclingParser:
                     details={"dependency": "docling", "extra": "docling"},
                 ) from exc
             if self.ocr_engine == "tesseract":
-                ocr_options = TesseractCliOcrOptions(lang=list(self.languages))
+                ocr_options = TesseractCliOcrOptions(
+                    lang=list(self.languages),
+                    psm=self.ocr_psm,
+                    scale=self.ocr_scale,
+                )
             else:
-                ocr_options = OcrAutoOptions(lang=list(self.languages))
+                ocr_options = OcrAutoOptions(
+                    lang=list(self.languages),
+                    scale=self.ocr_scale,
+                )
             options = PdfPipelineOptions(
                 do_ocr=self.ocr,
                 do_table_structure=self.tables,
@@ -216,6 +227,8 @@ class DoclingParser:
                     "ocr_enabled": self.ocr,
                     "ocr_engine": self.ocr_engine if self.ocr else None,
                     "ocr_languages": list(self.languages) if self.ocr else [],
+                    "ocr_psm": self.ocr_psm if self.ocr else None,
+                    "ocr_scale": self.ocr_scale if self.ocr else None,
                     "table_structure_enabled": self.tables,
                 },
             },
