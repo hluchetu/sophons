@@ -39,3 +39,8 @@ build-backend = "hatchling.build"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff.lint.isort]
+# Name both packages, so import order is the same in every environment (CI installs
+# them; locally they are found in the repo).
+known-first-party = ["sophons", "sophons_postgresql_session_manager"]

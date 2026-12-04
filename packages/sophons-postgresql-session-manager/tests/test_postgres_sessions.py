@@ -11,11 +11,11 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sophons_postgresql_session_manager import AsyncpgClient, PostgresSessionManager
 
 from sophons.agents import Agent
 from sophons.errors import SessionPersistenceError
 from sophons.models.messages import Message
+from sophons_postgresql_session_manager import AsyncpgClient, PostgresSessionManager
 
 
 class Pool:
