@@ -162,8 +162,10 @@ A multi-step agent invokes model hooks repeatedly; custom context insertion must
 avoid duplicates.
 
 `MessageAdded` observes new messages; `AgentFinished` observes successful SDK
-completion; `AgentFailed` observes failure. Agent completion does not establish
-that an application's own validation and transaction have completed.
+completion; `AgentFailed` observes model, tool or session errors; `AgentEnded`
+fires once for every run, whatever the outcome (see
+[session persistence](../../session_persistence.md)). Agent completion does not
+establish that an application's own validation and transaction have completed.
 
 ## Using AgentLoop directly
 

@@ -5,6 +5,7 @@ import logging
 import threading
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -15,7 +16,7 @@ from sophons.agents.loop import AgentLoop
 from sophons.agents.memory import MemoryConfig
 from sophons.agents.responses import AgentResult, AgentMetrics, StopReason
 from sophons.errors import SessionPersistenceError
-from sophons.agents.hooks import AgentFailed, AgentFinished
+from sophons.agents.hooks import AgentEnded, AgentFailed, AgentFinished
 from sophons.agents.retry import RetryStrategy, exponential_backoff
 from sophons.agents.session import InMemorySessionManager, SessionManager
 from sophons.agents.state import RunLimits
@@ -144,7 +145,42 @@ class Agent:
         Returns:
             ``AgentResult`` with the final message, stop reason, metrics,
             and any tool activity from this run.
+
+        History is saved only for a successful answer or a guardrail refusal (whose
+        message is meant for the user). A run that hits a limit, errors or is cancelled
+        saves nothing, so error text never becomes part of the conversation. Long-term
+        memory is extracted from successful runs only.
+
+        ``AgentEnded`` fires exactly once, after saving, for every outcome; on
+        cancellation it fires before the ``CancelledError`` propagates.
         """
+        # The latest result known for this run, so a cancellation at any point can still
+        # report the usage spent so far.
+        latest: list[AgentResult] = []
+        try:
+            result = await self._run_once(
+                input,
+                session_id=session_id,
+                persist=persist,
+                cancel_signal=cancel_signal,
+                latest=latest,
+            )
+        except asyncio.CancelledError:
+            cancelled = _as_cancelled(latest[-1] if latest else None)
+            self._hooks.invoke(AgentEnded(result=cancelled, session_id=session_id))
+            raise
+        self._hooks.invoke(AgentEnded(result=result, session_id=session_id))
+        return result
+
+    async def _run_once(
+        self,
+        input: str,
+        *,
+        session_id: str | None,
+        persist: bool,
+        cancel_signal: threading.Event | None,
+        latest: list[AgentResult],
+    ) -> AgentResult:
         try:
             prior_messages = await self._load_session(session_id)
         except SessionPersistenceError as error:
@@ -159,14 +195,17 @@ class Agent:
             messages=prior_messages,
             cancel_signal=cancel_signal,
             notify_finished=False,
+            on_cancel=latest.append,
         )
+        latest.append(result)
 
-        if persist:
+        if persist and _should_save(result):
             try:
                 await self._save_session(session_id, prior_messages, input, result)
             except SessionPersistenceError as error:
                 return self._session_failure(error, session_id=session_id, candidate=result)
-            await self._add_memory(input, result, namespace)
+            if result.success:
+                await self._add_memory(input, result, namespace)
         if result.success:
             self._hooks.invoke(AgentFinished(result=result, session_id=session_id))
         return result
@@ -426,8 +465,10 @@ class Agent:
         from sophons.models.messages import Message
 
         updated = list(prior_messages)
-        updated.append(Message(role="user", content=user_input))
-        if result.message:
+        user_message = Message(role="user", content=user_input)
+        updated.append(user_message)
+        has_reply = bool(result.message)
+        if has_reply:
             updated.append(Message(role="assistant", content=result.message))
         updated = _ensure_message_ids(updated)
 
@@ -441,6 +482,10 @@ class Agent:
             if isinstance(exc, SessionPersistenceError):
                 raise
             raise SessionPersistenceError("save") from exc
+        if has_reply:
+            result.user_message_id, result.assistant_message_id = updated[-2].id, updated[-1].id
+        else:
+            result.user_message_id = updated[-1].id
 
     def _session_failure(self, error: SessionPersistenceError, *,
                          session_id: str | None, candidate: AgentResult | None = None) -> AgentResult:
@@ -453,6 +498,26 @@ class Agent:
         )
         self._hooks.invoke(AgentFailed(error=error, step=result.metrics.steps, session_id=session_id))
         return result
+
+
+def _should_save(result: AgentResult) -> bool:
+    """Save a real answer or a guardrail refusal; never limit, error or cancel text."""
+    return result.success or result.stop_reason == StopReason.GUARDRAIL
+
+
+def _as_cancelled(result: AgentResult | None) -> AgentResult:
+    """The result to report for a cancelled run, keeping any usage already spent."""
+    if result is None:
+        return AgentResult(
+            stop_reason=StopReason.CANCELLED, message="Run cancelled", metrics=AgentMetrics(),
+            tool_uses=[], tool_results=[], success=False,
+        )
+    if result.stop_reason == StopReason.CANCELLED:
+        return result
+    return replace(
+        result, stop_reason=StopReason.CANCELLED, message="Run cancelled", success=False,
+        output=None,
+    )
 
 
 def _ensure_message_ids(messages: list) -> list:

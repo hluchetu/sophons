@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from inspect import signature
+from inspect import iscoroutinefunction, signature
 from typing import Any, TypeAlias, TypeVar, cast, get_type_hints
 
 from sophons.agents.responses import AgentResult, ToolResult, ToolUse
 from sophons.models.messages import Message
+
+logger = logging.getLogger(__name__)
 
 # ── Events ─────────────────────────────────────────────────────────────────────
 
@@ -29,10 +32,31 @@ class AgentFinished:
 
 @dataclass
 class AgentFailed:
-    """Fired when agent.run() fails with an unrecoverable error."""
+    """Fired when agent.run() fails with an unrecoverable error.
+
+    Only model, tool or session errors fire this, and before history is saved. To see
+    every run's outcome (limits, guardrails and cancellation too), use ``AgentEnded``.
+    """
 
     error: Exception
     step: int
+    session_id: str | None = None
+
+
+@dataclass
+class AgentEnded:
+    """Fired exactly once when a run ends, whatever the outcome.
+
+    That covers success, guardrail blocks, run limits (steps, model or tool calls,
+    tokens, time), model or tool errors, session errors and cancellation. It fires
+    after history is saved, so ``result.user_message_id`` and
+    ``result.assistant_message_id`` name the stored messages; they are ``None`` when
+    nothing was saved. When the run is cancelled the event fires before the
+    ``CancelledError`` reaches the caller, with ``stop_reason`` ``CANCELLED`` and the
+    usage spent so far. Use this event for per-run records: cost, latency, outcome.
+    """
+
+    result: AgentResult
     session_id: str | None = None
 
 
@@ -96,6 +120,7 @@ AgentHookEvent: TypeAlias = (
     AgentStarted
     | AgentFinished
     | AgentFailed
+    | AgentEnded
     | BeforeModelCall
     | AfterModelCall
     | ModelStreamed
@@ -109,6 +134,7 @@ _AGENT_HOOK_EVENT_TYPES = (
     AgentStarted,
     AgentFinished,
     AgentFailed,
+    AgentEnded,
     BeforeModelCall,
     AfterModelCall,
     ModelStreamed,
@@ -132,6 +158,14 @@ class HookRegistry:
     The agent loop fires events at key checkpoints.
     Any code that registers a hook gets called when that event fires.
 
+    Callbacks are plain functions called inline, so keep them quick: to do slow or
+    async work (a database write, an HTTP call), schedule it from the callback, for
+    example with ``asyncio.get_running_loop().create_task(...)``, and keep a reference
+    to the task. ``async def`` callbacks are refused because nothing would await them.
+
+    A callback that raises is logged and skipped, so observing a run can never break
+    it. Pass ``raise_errors=True`` (useful in tests) to let callback errors propagate.
+
     Usage:
         hooks = HookRegistry()
 
@@ -148,8 +182,9 @@ class HookRegistry:
         hooks.deregister(AfterModelCall)
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, raise_errors: bool = False) -> None:
         self._hooks: dict[HookEventType, list[Callable[[Any], None]]] = {}
+        self._raise_errors = raise_errors
 
     def register(
         self,
@@ -167,6 +202,11 @@ class HookRegistry:
             hooks.register(AfterModelCall, my_logger)
             hooks.register([BeforeToolCall, AfterToolCall], my_tracer)
         """
+        if iscoroutinefunction(callback):
+            raise TypeError(
+                "Hook callbacks must be plain functions: nothing awaits an async "
+                "callback. Schedule async work from a plain callback instead."
+            )
         types = event_type if isinstance(event_type, list) else [event_type]
         for t in types:
             self._hooks.setdefault(t, []).append(callback)
@@ -213,8 +253,17 @@ class HookRegistry:
             hooks.invoke(AgentStarted(input="hello"))
         """
         callbacks = self._hooks.get(type(event), [])
-        for callback in callbacks:
-            callback(event)
+        for callback in list(callbacks):
+            try:
+                callback(event)
+            except Exception:
+                if self._raise_errors:
+                    raise
+                logger.exception(
+                    "Hook %r failed on %s; the run continues",
+                    getattr(callback, "__qualname__", callback),
+                    type(event).__name__,
+                )
 
     def has_hooks(self, event_type: HookEventType | None = None) -> bool:
         """

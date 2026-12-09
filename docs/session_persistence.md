@@ -25,6 +25,42 @@ work. A persistence error instead emits `AgentFailed` carrying a safe
 `SessionPersistenceError`. Direct `AgentLoop` calls still signal completion of
 their own loop; that is not proof that application storage committed a result.
 
+## What a turn saves
+
+History is saved only for a successful answer or a guardrail refusal, whose
+message is written for the user. A run that hits a limit (steps, model or tool
+calls, tokens, time), fails or is cancelled saves nothing: neither the user's
+message nor error text, so a failure never appears in the conversation as if
+the assistant had said it, and the client can retry the turn. Long-term memory
+is extracted from successful runs only.
+
+When a turn is saved, `result.user_message_id` and `result.assistant_message_id`
+name the stored messages, so feedback or audit records can point at them. Both
+are `None` when nothing was saved.
+
+## Observing every run
+
+`AgentEnded` fires exactly once per run, whatever the outcome: success,
+guardrail, limit, error, session error or cancellation. It fires after saving,
+so its `result` carries the saved message ids; on cancellation it fires before
+the `CancelledError` reaches the caller, with `stop_reason=cancelled` and the
+usage recorded so far. Use it for per-run records such as cost and latency.
+
+```python
+from sophons.agents import AgentEnded
+
+def record(event: AgentEnded) -> None:
+    r = event.result
+    print(r.stop_reason, r.metrics.input_tokens, r.assistant_message_id)
+
+agent.add_hook(record)
+```
+
+Hook callbacks are plain functions called inline. Schedule slow or async work
+(a database write) from the callback instead of doing it there. A callback that
+raises is logged and skipped, so an observer can never break a run; build the
+registry with `HookRegistry(raise_errors=True)` to surface those errors in tests.
+
 `FileSessionManager` serializes to a private temporary file in the same
 directory, flushes/fsyncs that file and atomically replaces the session JSON.
 Failure before replacement preserves the previous history. Temporary files
