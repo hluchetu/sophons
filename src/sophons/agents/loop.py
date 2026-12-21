@@ -52,6 +52,7 @@ from sophons.models.streaming import MessageComplete, process_stream, stream_mod
 from sophons.agents.streaming import emit as emit_stream_event, is_streaming
 from sophons.observability import _semconv
 from sophons.tools.base import AsyncTool, Tool
+from sophons.tools.validation import validate_tool_args
 from sophons.agents.output import OutputTool, format_validation_error
 
 
@@ -673,6 +674,18 @@ class AgentLoop:
                     status="error",
                     content=denial_content
                     or f"Tool call blocked by guardrail: {blocked.reason}",
+                )
+            elif problems := validate_tool_args(
+                tool_args, getattr(tool, "args_schema", None)
+            ):
+                # Checked after guardrails so the arguments the tool would
+                # receive are the ones validated. The message names fields
+                # and types only, so the model can correct its call.
+                tool_result = ToolResult(
+                    tool_use_id=tool_use.tool_use_id,
+                    status="error",
+                    content=f"Invalid arguments for tool {tool_use.name!r}: "
+                    + "; ".join(problems),
                 )
             else:
                 try:
