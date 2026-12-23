@@ -83,6 +83,9 @@ class AgentResult:
     success: bool  # did it reach end_turn cleanly?
     error: str | None = None  # safe error message for ERROR or SESSION_ERROR
     output: Any = None  # validated output object when output_type is set
+    # Ids of the messages this run saved to session history; None when nothing was saved.
+    user_message_id: str | None = None
+    assistant_message_id: str | None = None
 
     def __str__(self) -> str:
         return self.message

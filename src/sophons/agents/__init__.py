@@ -17,6 +17,7 @@ from sophons.agents.conversation import (
 from sophons.agents.hooks import (
     AfterModelCall,
     AfterToolCall,
+    AgentEnded,
     AgentFailed,
     AgentFinished,
     AgentStarted,
@@ -79,6 +80,7 @@ __all__ = [
     "AgentStarted",
     "AgentFinished",
     "AgentFailed",
+    "AgentEnded",
     "BeforeModelCall",
     "AfterModelCall",
     "BeforeToolCall",

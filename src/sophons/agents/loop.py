@@ -7,6 +7,7 @@ import logging
 import time
 import threading
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -22,6 +23,7 @@ from sophons.agents.conversation import (
 from sophons.agents.hooks import (
     AfterModelCall,
     AfterToolCall,
+    AgentEnded,
     AgentFailed,
     AgentFinished,
     AgentStarted,
@@ -50,6 +52,7 @@ from sophons.models.streaming import MessageComplete, process_stream, stream_mod
 from sophons.agents.streaming import emit as emit_stream_event, is_streaming
 from sophons.observability import _semconv
 from sophons.tools.base import AsyncTool, Tool
+from sophons.tools.validation import validate_tool_args
 from sophons.agents.output import OutputTool, format_validation_error
 
 
@@ -130,8 +133,16 @@ class AgentLoop:
         messages: list[Message] | None = None,
         cancel_signal: threading.Event | None = None,
         notify_finished: bool = True,
+        on_cancel: Callable[[AgentResult], None] | None = None,
     ) -> AgentResult:
-        """Run one invocation under a shared deadline and caller-owned cancellation."""
+        """Run one invocation under a shared deadline and caller-owned cancellation.
+
+        With ``notify_finished`` (the default for a standalone loop) the loop fires the
+        end-of-run events itself: ``AgentFinished`` on success and ``AgentEnded`` for
+        every outcome. ``Agent`` turns this off and fires them after saving history.
+        ``on_cancel`` receives the partial result (usage so far) when the run is
+        cancelled, just before the ``CancelledError`` propagates.
+        """
         state = RunState()
         control = RunControl(state, self._limits, cancel_signal)
         tool_uses: list[ToolUse] = []
@@ -144,9 +155,6 @@ class AgentLoop:
                     control=control, root_span=span,
                     tool_uses=tool_uses, tool_results=tool_results,
                 ))
-                if result.success and notify_finished:
-                    self._hooks.invoke(AgentFinished(result=result, session_id=session_id))
-                return result
             except RunStopped as stopped:
                 result = self._build_result(
                     stop_reason=stopped.reason, message=str(stopped), state=state,
@@ -154,7 +162,6 @@ class AgentLoop:
                     success=False, session_id=session_id,
                 )
                 _record_result(span, result)
-                return result
             except asyncio.CancelledError:
                 result = self._build_result(
                     stop_reason=StopReason.CANCELLED, message="Run cancelled", state=state,
@@ -162,7 +169,16 @@ class AgentLoop:
                     success=False, session_id=session_id,
                 )
                 _record_result(span, result)
+                if on_cancel is not None:
+                    on_cancel(result)
+                if notify_finished:
+                    self._hooks.invoke(AgentEnded(result=result, session_id=session_id))
                 raise  # Preserve asyncio task cancellation for the caller.
+            if notify_finished:
+                if result.success:
+                    self._hooks.invoke(AgentFinished(result=result, session_id=session_id))
+                self._hooks.invoke(AgentEnded(result=result, session_id=session_id))
+            return result
 
     async def _run(
         self, input: str, *, session_id: str | None, messages: list[Message] | None,
@@ -658,6 +674,18 @@ class AgentLoop:
                     status="error",
                     content=denial_content
                     or f"Tool call blocked by guardrail: {blocked.reason}",
+                )
+            elif problems := validate_tool_args(
+                tool_args, getattr(tool, "args_schema", None)
+            ):
+                # Checked after guardrails so the arguments the tool would
+                # receive are the ones validated. The message names fields
+                # and types only, so the model can correct its call.
+                tool_result = ToolResult(
+                    tool_use_id=tool_use.tool_use_id,
+                    status="error",
+                    content=f"Invalid arguments for tool {tool_use.name!r}: "
+                    + "; ".join(problems),
                 )
             else:
                 try:

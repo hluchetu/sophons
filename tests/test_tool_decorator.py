@@ -20,6 +20,7 @@ def test_tool_decorator_wraps_function() -> None:
             "b": {"type": "integer"},
         },
         "required": ["a", "b"],
+        "additionalProperties": False,
     }
     assert add.call({"a": 2, "b": 3}) == {"result": 5}
 
@@ -37,6 +38,7 @@ def test_tool_decorator_preserves_dict_results() -> None:
             "limit": {"type": "integer", "default": 5},
         },
         "required": ["query"],
+        "additionalProperties": False,
     }
     assert search_docs.call({"query": "tools"}) == {
         "query": "tools",
@@ -58,4 +60,5 @@ def test_build_args_schema_supports_lists() -> None:
             },
         },
         "required": ["items"],
+        "additionalProperties": False,
     }

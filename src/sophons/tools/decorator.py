@@ -65,6 +65,7 @@ def build_args_schema(fn: Callable[..., Any]) -> ToolSchema:
         "type": "object",
         "properties": properties,
         "required": required,
+        "additionalProperties": False,
     }
 
 
