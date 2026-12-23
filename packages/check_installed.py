@@ -2,8 +2,9 @@ import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import sophons_postgresql_session_manager
 import sophons
+import sophons_postgresql_session_manager
+from sophons.agents import Agent
 from sophons.memory import (
     FileSessionStorage,
     InMemoryStorage,
@@ -15,10 +16,8 @@ from sophons.memory import (
     MemoryStoreConfig,
     StorageSessionManager,
 )
-from sophons_postgresql_session_manager import PostgresSessionManager
-
-from sophons.agents import Agent
 from sophons.models.messages import Message
+from sophons_postgresql_session_manager import PostgresSessionManager
 
 repository = Path(__file__).resolve().parents[1]
 for module in (sophons, sophons_postgresql_session_manager):
